@@ -19,6 +19,7 @@
     "postinstall": "prisma generate"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
     "@prisma/client": "6.19.3",
     "bcrypt": "^6.0.0",
     "cloudinary": "^2.7.0",

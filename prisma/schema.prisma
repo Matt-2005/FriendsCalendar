@@ -37,13 +37,15 @@ enum MembershipStatus {
 
 // Un groupe d'amis / une organisation, avec son code pour le rejoindre
 model Group {
-  id          Int          @id @default(autoincrement())
+  id          Int             @id @default(autoincrement())
   name        String
-  code        String       @unique
-  createdAt   DateTime     @default(now())
+  code        String          @unique
+  createdAt   DateTime        @default(now())
   memberships Membership[]
   events      Event[]
-  activeFor   User[]       @relation("ActiveGroup")
+  activeFor   User[]          @relation("ActiveGroup")
+  noelIdeas   NoelChallenge[]
+  noelDraws   NoelDraw[]
 }
 
 model Membership {
@@ -78,6 +80,8 @@ model User {
   // Groupe affiché dans l'appli (on peut en changer)
   activeGroupId     Int?
   activeGroup       Group?             @relation("ActiveGroup", fields: [activeGroupId], references: [id], onDelete: SetNull)
+  noelIdeas         NoelChallenge[]    @relation("NoelAuthor")
+  noelChallenges    NoelChallenge[]    @relation("NoelAssignee")
 }
 
 model Event {
@@ -149,4 +153,37 @@ model PushSubscription {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+// ===== Jeu de Noël (provisoire) =====
+// Chacun propose 2 défis, tirage au sort (jamais ses propres idées), on les réalise pendant le repas.
+// Rangé par année : le jeu repart de zéro chaque Noël.
+model NoelChallenge {
+  id         Int      @id @default(autoincrement())
+  groupId    Int
+  year       Int
+  authorId   Int
+  text       String
+  // Rempli au tirage : la personne qui doit réaliser ce défi
+  assigneeId Int?
+  createdAt  DateTime @default(now())
+
+  group    Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  author   User  @relation("NoelAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  assignee User? @relation("NoelAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+
+  @@index([groupId, year])
+}
+
+// Le tirage d'un groupe pour une année (sa présence = tirage fait)
+model NoelDraw {
+  groupId    Int
+  year       Int
+  drawnAt    DateTime  @default(now())
+  // Après le repas : tout le monde voit qui avait quoi
+  revealedAt DateTime?
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@id([groupId, year])
 }

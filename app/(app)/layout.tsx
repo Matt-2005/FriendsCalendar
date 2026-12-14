@@ -1,5 +1,6 @@
 import { requireGroup } from "@/lib/session";
 import { countPendingFor } from "@/lib/queries";
+import { noelOpen } from "@/lib/noel";
 import BottomNav from "../components/BottomNav";
 import AppBoot from "../components/AppBoot";
 import SimulationBanner from "../components/SimulationBanner";
@@ -14,7 +15,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <ToastProvider>
       {me.simulatedBy && <SimulationBanner user={me} adminPseudo={me.simulatedBy.pseudo} />}
       {children}
-      <BottomNav pendingCount={pending} />
+      <BottomNav pendingCount={pending} noel={noelOpen()} />
       <AppBoot />
       <PullToRefresh />
     </ToastProvider>

@@ -1,0 +1,343 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import type { NoelState } from "@/lib/noel";
+import Avatar from "../../components/Avatar";
+import ConfirmDialog from "../../components/ConfirmDialog";
+import { useToast } from "../../components/Toast";
+import styles from "./noel.module.css";
+
+// Valeurs reprises de src/lib/noel.ts (fichier serveur)
+const PER_PERSON = 2;
+const TEXT_MAX = 200;
+
+type Action = "draw" | "reveal" | "hide" | "reset";
+
+const ACTIONS: Record<Action, { title: string; label: string; danger?: boolean; method: string; body?: object }> = {
+  draw: { title: "Lancer le tirage maintenant ?", label: "Tirer au sort", method: "POST" },
+  reveal: { title: "Révéler tous les défis ?", label: "Révéler", method: "PATCH", body: { reveal: true } },
+  hide: { title: "Cacher à nouveau les défis ?", label: "Cacher", method: "PATCH", body: { reveal: false } },
+  reset: { title: "Annuler le tirage ?", label: "Annuler le tirage", danger: true, method: "DELETE" },
+};
+
+export default function NoelView({
+  state,
+  meId,
+  isMember,
+  canManage,
+}: {
+  state: NoelState;
+  meId: number;
+  isMember: boolean;
+  canManage: boolean;
+}) {
+  const router = useRouter();
+  const toast = useToast();
+  const [action, setAction] = useState<Action | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const drawn = state.drawnAt !== null;
+  const participants = state.progress.filter((p) => p.count > 0);
+  const done = state.progress.filter((p) => p.count >= PER_PERSON).length;
+  const unfinished = participants.filter((p) => p.count < PER_PERSON);
+  const absent = state.progress.filter((p) => p.count === 0);
+  const canDraw = participants.length >= 2 && unfinished.length === 0;
+
+  async function runAction() {
+    if (!action) return;
+    const a = ACTIONS[action];
+    setBusy(true);
+    const res = await fetch("/api/noel/draw", {
+      method: a.method,
+      headers: { "Content-Type": "application/json" },
+      body: a.body ? JSON.stringify(a.body) : undefined,
+    }).catch(() => null);
+    const data = await res?.json().catch(() => null);
+    setBusy(false);
+    setAction(null);
+    if (!res?.ok) return toast(data?.error ?? "Pas de connexion, réessaie");
+    toast(action === "draw" ? "🎲 Tirage fait !" : action === "reset" ? "Tirage annulé" : "C'est fait ✓");
+    router.refresh();
+  }
+
+  const confirmText =
+    action === "draw"
+      ? absent.length
+        ? `${absent.map((p) => p.user.pseudo).join(", ")} n'${absent.length > 1 ? "ont" : "a"} rien proposé et ne participer${absent.length > 1 ? "ont" : "a"} pas.`
+        : "Tout le monde a proposé ses défis."
+      : action === "reveal"
+        ? "Tout le monde verra qui avait quels défis. À faire après le repas !"
+        : action === "reset"
+          ? "Les défis attribués sont effacés. Les idées restent, et il faudra refaire un tirage."
+          : "";
+
+  return (
+    <main className="page">
+      <header className="page-header">
+        <div>
+          <h1 className="page-title">🎄 Défis de Noël</h1>
+          <p className="page-subtitle">{PER_PERSON} défis secrets chacun, à réaliser pendant le repas.</p>
+        </div>
+      </header>
+
+      {!drawn && (
+        <section className={`card ${styles.hero}`}>
+          <div className="row" style={{ alignItems: "flex-start", gap: 12 }}>
+            <span className={styles.heroEmoji} aria-hidden>🤫</span>
+            <ol className="steps" style={{ marginTop: 0 }}>
+              <li>Chacun propose {PER_PERSON} défis : éteindre la lumière à chaque fois qu'on se lève, couper la musique, un truc bizarre…</li>
+              <li>Les idées restent secrètes. Si quelqu'un a déjà eu la même, on te le dit.</li>
+              <li>Quand tout le monde a fini, tirage au sort : tu reçois {PER_PERSON} défis des autres, jamais les tiens.</li>
+            </ol>
+          </div>
+        </section>
+      )}
+
+      {drawn && (
+        <section className="section" style={{ marginTop: 0 }}>
+          {state.myChallenges.length > 0 ? (
+            <>
+              <h2 className="section-title">🎁 Tes défis secrets</h2>
+              {state.myChallenges.map((c, i) => (
+                <SecretCard key={c.id} index={i + 1} text={c.text} />
+              ))}
+              <p className="hint" style={{ textAlign: "center", marginTop: 10 }}>
+                Ne les montre à personne ! Touche un défi pour le cacher ou le voir.
+              </p>
+            </>
+          ) : (
+            <div className="card empty">
+              <div className="empty-emoji">🎅</div>
+              <div className="empty-title">Le tirage est fait</div>
+              <div className="empty-text">Tu n'avais pas proposé de défis, tu ne participes pas cette fois.</div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {state.revealedAt && state.reveal.length > 0 && (
+        <section className="section">
+          <h2 className="section-title">🎉 Qui avait quoi ?</h2>
+          <div className="card list-card">
+            {state.reveal.map((r) => (
+              <div key={r.user.id} className="list-item" style={{ alignItems: "flex-start" }}>
+                <Avatar user={r.user} size={36} />
+                <div className={`grow ${styles.revealItem}`}>
+                  <div style={{ fontWeight: 750 }}>{r.user.id === meId ? "Toi" : r.user.pseudo}</div>
+                  {r.challenges.map((c, i) => (
+                    <div key={i} className={styles.revealLine}>
+                      • {c.text} <span className={styles.revealBy}>(idée de {c.author})</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {!drawn && isMember && <MyIdeas ideas={state.myIdeas} onChange={() => router.refresh()} />}
+
+      {!drawn && (
+        <section className="section">
+          <h2 className="section-title">
+            👀 Où en sont les autres{" "}
+            <span className="small muted" style={{ fontWeight: 600 }}>
+              {done}/{state.progress.length} prêts
+            </span>
+          </h2>
+          <div className="card list-card">
+            {state.progress.map((p) => (
+              <div key={p.user.id} className={`list-item ${styles.member}`}>
+                <Avatar user={p.user} size={32} />
+                <span className="grow ellipsis" style={{ fontWeight: 650 }}>
+                  {p.user.id === meId ? "Toi" : p.user.pseudo}
+                </span>
+                <span className={styles.dots} aria-label={`${p.count} défi${p.count > 1 ? "s" : ""} sur ${PER_PERSON}`}>
+                  {Array.from({ length: PER_PERSON }, (_, i) => (
+                    <span key={i} className={styles.dot} data-on={i < p.count} />
+                  ))}
+                </span>
+              </div>
+            ))}
+          </div>
+          <p className="hint" style={{ textAlign: "center", marginTop: 8 }}>
+            Le tirage se lance tout seul quand tout le monde a proposé ses {PER_PERSON} défis.
+          </p>
+        </section>
+      )}
+
+      {canManage && (
+        <section className="section">
+          <h2 className="section-title">🛠️ Admin du groupe</h2>
+          <div className="card stack">
+            {!drawn ? (
+              <>
+                <p className="card-text">
+                  Certains ne viennent pas au repas ? Lance le tirage sans eux : seuls ceux qui ont proposé des défis participent.
+                </p>
+                {unfinished.length > 0 && (
+                  <div className="alert alert-info">
+                    En attente de {unfinished.map((p) => p.user.pseudo).join(", ")} (pas encore {PER_PERSON} défis).
+                  </div>
+                )}
+                <button type="button" className="btn btn-primary btn-block" disabled={!canDraw} onClick={() => setAction("draw")}>
+                  🎲 Lancer le tirage ({participants.length} participant{participants.length > 1 ? "s" : ""})
+                </button>
+              </>
+            ) : (
+              <>
+                {state.revealedAt ? (
+                  <button type="button" className="btn btn-outline btn-block" onClick={() => setAction("hide")}>
+                    🙈 Cacher à nouveau les défis
+                  </button>
+                ) : (
+                  <button type="button" className="btn btn-secondary btn-block" onClick={() => setAction("reveal")}>
+                    🎉 Après le repas : révéler qui avait quoi
+                  </button>
+                )}
+                <button type="button" className="btn btn-danger btn-block" onClick={() => setAction("reset")}>
+                  Annuler le tirage
+                </button>
+              </>
+            )}
+          </div>
+        </section>
+      )}
+
+      <ConfirmDialog
+        open={action !== null}
+        title={action ? ACTIONS[action].title : ""}
+        text={confirmText}
+        confirmLabel={action ? ACTIONS[action].label : ""}
+        danger={action ? ACTIONS[action].danger : false}
+        loading={busy}
+        onConfirm={runAction}
+        onCancel={() => setAction(null)}
+      />
+    </main>
+  );
+}
+
+function SecretCard({ index, text }: { index: number; text: string }) {
+  // Caché par défaut : les voisins de table ne doivent pas lire l'écran
+  const [hidden, setHidden] = useState(true);
+  return (
+    <button
+      type="button"
+      className={`${styles.secret} ${hidden ? styles.hidden : ""}`}
+      onClick={() => setHidden((h) => !h)}
+      aria-label={hidden ? `Défi ${index} caché, touche pour le voir` : undefined}
+    >
+      <span className={styles.secretLabel}>Défi {index}</span>
+      <span className={styles.secretText} aria-hidden={hidden}>
+        {text}
+      </span>
+      {hidden && <span className={styles.tapHint}>👆 Touche pour voir</span>}
+    </button>
+  );
+}
+
+function MyIdeas({ ideas, onChange }: { ideas: NoelState["myIdeas"]; onChange: () => void }) {
+  const toast = useToast();
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<number | null>(null);
+  const full = ideas.length >= PER_PERSON;
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!text.trim() || busy) return;
+    setBusy(true);
+    setError(null);
+    const res = await fetch("/api/noel/ideas", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    }).catch(() => null);
+    const data = await res?.json().catch(() => null);
+    setBusy(false);
+    if (!res?.ok) return setError(data?.error ?? "Pas de connexion, réessaie");
+    setText("");
+    toast(data?.drawn ? "🎲 Tout le monde a fini : tirage fait !" : "Défi ajouté ✓");
+    onChange();
+  }
+
+  async function remove(id: number) {
+    setRemoving(id);
+    const res = await fetch(`/api/noel/ideas/${id}`, { method: "DELETE" }).catch(() => null);
+    const data = await res?.json().catch(() => null);
+    setRemoving(null);
+    if (!res?.ok) return toast(data?.error ?? "Impossible de supprimer");
+    onChange();
+  }
+
+  return (
+    <section className="section">
+      <h2 className="section-title">
+        ✍️ Mes idées{" "}
+        <span className="small muted" style={{ fontWeight: 600 }}>
+          {ideas.length}/{PER_PERSON}
+        </span>
+      </h2>
+
+      {ideas.length > 0 && (
+        <div className="card list-card" style={{ marginBottom: 12 }}>
+          {ideas.map((idea, i) => (
+            <div key={idea.id} className={`list-item ${styles.idea}`}>
+              <span className={styles.ideaNum}>{i + 1}</span>
+              <span className={styles.ideaText}>{idea.text}</span>
+              <button
+                type="button"
+                className="btn btn-icon"
+                aria-label="Supprimer ce défi"
+                style={{ background: "var(--surface-2)" }}
+                disabled={removing === idea.id}
+                onClick={() => remove(idea.id)}
+              >
+                {removing === idea.id ? <span className="spinner" /> : "🗑️"}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {full ? (
+        <div className="alert alert-success">C'est bon, tes {PER_PERSON} défis sont proposés ! Tu peux en supprimer un pour le changer.</div>
+      ) : (
+        <form onSubmit={submit} className="card stack" style={{ gap: 10 }}>
+          <label className="label" htmlFor="noel-idea">
+            Défi n°{ideas.length + 1}
+          </label>
+          <textarea
+            id="noel-idea"
+            className="textarea"
+            placeholder="Ex : éteindre la lumière à chaque fois que tu te lèves de table"
+            value={text}
+            maxLength={TEXT_MAX}
+            onChange={(e) => {
+              setText(e.target.value);
+              setError(null);
+            }}
+            disabled={busy}
+          />
+          <div className={styles.counter}>
+            {text.length}/{TEXT_MAX}
+          </div>
+          {error && <div className="alert alert-error">{error}</div>}
+          <button type="submit" className="btn btn-primary btn-block" disabled={busy || text.trim().length < 4}>
+            {busy ? (
+              <>
+                <span className="spinner" /> On vérifie que personne n'a eu la même idée…
+              </>
+            ) : (
+              "Proposer ce défi"
+            )}
+          </button>
+        </form>
+      )}
+    </section>
+  );
+}

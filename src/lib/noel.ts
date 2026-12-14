@@ -1,0 +1,208 @@
+import "server-only";
+import { randomInt } from "crypto";
+import { prisma } from "./prisma";
+import { dayKey } from "./dates";
+import { sendPush } from "./push";
+import type { UserVM } from "./queries";
+
+/**
+ * Jeu de Noël (provisoire) : chacun propose 2 défis, puis tirage au sort.
+ * Chacun reçoit 2 défis proposés par d'autres, à réaliser en douce pendant le repas.
+ */
+export const NOEL_PER_PERSON = 2;
+export const NOEL_TEXT_MIN = 4;
+export const NOEL_TEXT_MAX = 200;
+
+/**
+ * L'onglet n'existe qu'en décembre (heure de Paris). NOEL_GAME=on|off force l'affichage.
+ * L'année sert à ranger les défis : le jeu repart de zéro chaque Noël.
+ */
+export function noelYear(date = new Date()) {
+  return Number(dayKey(date).slice(0, 4));
+}
+
+export function noelOpen(date = new Date()) {
+  const flag = process.env.NOEL_GAME;
+  if (flag === "on") return true;
+  if (flag === "off") return false;
+  return dayKey(date).slice(5, 7) === "12";
+}
+
+const userSelect = { id: true, pseudo: true, avatarUrl: true } as const;
+
+/** Idées de l'année proposées par les membres actuels du groupe (celles des anciens membres sont ignorées) */
+function ideasWhere(groupId: number, year: number) {
+  return { groupId, year, author: { memberships: { some: { groupId, status: "ACTIVE" as const } } } };
+}
+
+export function groupIdeas(groupId: number, year: number) {
+  return prisma.noelChallenge.findMany({
+    where: ideasWhere(groupId, year),
+    select: { id: true, text: true, authorId: true },
+    orderBy: { id: "asc" },
+  });
+}
+
+export function getDraw(groupId: number, year: number) {
+  return prisma.noelDraw.findUnique({ where: { groupId_year: { groupId, year } } });
+}
+
+export type NoelState = {
+  year: number;
+  drawnAt: string | null;
+  revealedAt: string | null;
+  myIdeas: { id: number; text: string }[];
+  /** Avancement de chaque membre (nombre d'idées seulement : les idées restent secrètes) */
+  progress: { user: UserVM; count: number }[];
+  /** Après le tirage : mes défis à réaliser */
+  myChallenges: { id: number; text: string }[];
+  /** Après la révélation : qui avait quoi */
+  reveal: { user: UserVM; challenges: { text: string; author: string }[] }[];
+};
+
+export async function getNoelState(groupId: number, meId: number, year = noelYear()): Promise<NoelState> {
+  const [draw, members, ideas] = await Promise.all([
+    getDraw(groupId, year),
+    prisma.user.findMany({
+      where: { memberships: { some: { groupId, status: "ACTIVE" } } },
+      select: userSelect,
+      orderBy: { pseudo: "asc" },
+    }),
+    prisma.noelChallenge.findMany({
+      where: ideasWhere(groupId, year),
+      select: { id: true, text: true, authorId: true, assigneeId: true, author: { select: { pseudo: true } } },
+      orderBy: { id: "asc" },
+    }),
+  ]);
+
+  const count = new Map<number, number>();
+  for (const i of ideas) count.set(i.authorId, (count.get(i.authorId) ?? 0) + 1);
+
+  const reveal =
+    draw?.revealedAt
+      ? members
+          .map((u) => ({
+            user: u,
+            challenges: ideas.filter((i) => i.assigneeId === u.id).map((i) => ({ text: i.text, author: i.author.pseudo })),
+          }))
+          .filter((r) => r.challenges.length > 0)
+      : [];
+
+  return {
+    year,
+    drawnAt: draw?.drawnAt.toISOString() ?? null,
+    revealedAt: draw?.revealedAt?.toISOString() ?? null,
+    myIdeas: ideas.filter((i) => i.authorId === meId).map(({ id, text }) => ({ id, text })),
+    progress: members.map((u) => ({ user: u, count: count.get(u.id) ?? 0 })),
+    myChallenges: draw ? ideas.filter((i) => i.assigneeId === meId).map(({ id, text }) => ({ id, text })) : [],
+    reveal,
+  };
+}
+
+// ===== Tirage au sort =====
+
+function shuffle<T>(arr: T[]) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+type Idea = { id: number; authorId: number };
+
+/**
+ * Donne NOEL_PER_PERSON idées à chaque participant :
+ * - jamais une de ses propres idées (obligatoire) ;
+ * - si possible, pas deux idées de la même personne (pour mélanger davantage).
+ * Tirage vraiment au hasard (essais successifs), avec une solution de secours qui marche toujours.
+ */
+export function assignIdeas(ideas: Idea[], participants: number[]): Map<number, number> {
+  const slots = participants.flatMap((p) => Array<number>(NOEL_PER_PERSON).fill(p));
+
+  const valid = (order: number[], strict: boolean) => {
+    const seen = new Set<string>();
+    for (let i = 0; i < ideas.length; i++) {
+      if (ideas[i].authorId === order[i]) return false;
+      if (strict) {
+        const k = `${order[i]}:${ideas[i].authorId}`;
+        if (seen.has(k)) return false;
+        seen.add(k);
+      }
+    }
+    return true;
+  };
+
+  for (const strict of participants.length >= 3 ? [true, false] : [false]) {
+    for (let t = 0; t < 3000; t++) {
+      const order = shuffle(slots);
+      if (valid(order, strict)) return new Map(ideas.map((idea, i) => [idea.id, order[i]]));
+    }
+  }
+
+  // Secours : on place les participants en cercle, chacun donne ses idées aux suivants
+  const ring = shuffle(participants);
+  const n = ring.length;
+  const result = new Map<number, number>();
+  ring.forEach((p, i) => {
+    ideas
+      .filter((idea) => idea.authorId === p)
+      .forEach((idea, k) => result.set(idea.id, ring[(i + 1 + (k % (n - 1))) % n]));
+  });
+  return result;
+}
+
+export type DrawCheck =
+  | { ok: true; ideas: Idea[]; participants: number[]; absent: UserVM[] }
+  | { ok: false; error: string };
+
+/** Peut-on lancer le tirage ? Participants = membres qui ont proposé au moins une idée. */
+export async function checkDraw(groupId: number, year: number): Promise<DrawCheck> {
+  const [members, ideas] = await Promise.all([
+    prisma.user.findMany({ where: { memberships: { some: { groupId, status: "ACTIVE" } } }, select: userSelect }),
+    groupIdeas(groupId, year),
+  ]);
+  const count = new Map<number, number>();
+  for (const i of ideas) count.set(i.authorId, (count.get(i.authorId) ?? 0) + 1);
+
+  const unfinished = members.filter((u) => {
+    const c = count.get(u.id) ?? 0;
+    return c > 0 && c < NOEL_PER_PERSON;
+  });
+  if (unfinished.length) {
+    return { ok: false, error: `En attente de ${unfinished.map((u) => u.pseudo).join(", ")} (idées pas toutes proposées)` };
+  }
+  const participants = members.filter((u) => (count.get(u.id) ?? 0) > 0).map((u) => u.id);
+  if (participants.length < 2) return { ok: false, error: "Il faut au moins 2 participants pour le tirage" };
+  return { ok: true, ideas, participants, absent: members.filter((u) => !count.get(u.id)) };
+}
+
+/** Lance le tirage. Renvoie false si un tirage existait déjà (deux personnes en même temps). */
+export async function runDraw(groupId: number, year: number, check: Extract<DrawCheck, { ok: true }>) {
+  const assignment = assignIdeas(check.ideas, check.participants);
+  try {
+    await prisma.$transaction([
+      prisma.noelDraw.create({ data: { groupId, year } }),
+      ...[...assignment].map(([id, assigneeId]) => prisma.noelChallenge.update({ where: { id }, data: { assigneeId } })),
+    ]);
+  } catch (e) {
+    if ((e as { code?: string })?.code === "P2002") return false;
+    throw e;
+  }
+  await sendPush(check.participants, {
+    title: "🎄 Le tirage des défis est fait !",
+    body: `Découvre tes ${NOEL_PER_PERSON} défis secrets… et ne les montre à personne 🤫`,
+    url: "/noel",
+    tag: `noel-${groupId}-${year}`,
+  });
+  return true;
+}
+
+/** Tirage automatique dès que tous les membres du groupe ont proposé leurs idées */
+export async function autoDrawIfComplete(groupId: number, year: number) {
+  if (await getDraw(groupId, year)) return false;
+  const check = await checkDraw(groupId, year);
+  if (!check.ok || check.absent.length > 0) return false;
+  return runDraw(groupId, year, check);
+}

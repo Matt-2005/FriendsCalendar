@@ -28,6 +28,13 @@ const Icon = {
       <path d="m15.5 9.5 2 2 4-4" />
     </svg>
   ),
+  gift: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="8" width="18" height="4.5" rx="1" />
+      <path d="M5 12.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7.5M12 8v13" />
+      <path d="M12 8C10.5 4 6.5 4 6.5 6.2 6.5 8 9.5 8 12 8zM12 8c1.5-4 5.5-4 5.5-1.8C17.5 8 14.5 8 12 8z" />
+    </svg>
+  ),
   profile: (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <circle cx="12" cy="8" r="4" />
@@ -36,7 +43,8 @@ const Icon = {
   ),
 };
 
-export default function BottomNav({ pendingCount }: { pendingCount: number }) {
+/** noel : onglet provisoire du jeu de Noël (en décembre seulement) */
+export default function BottomNav({ pendingCount, noel = false }: { pendingCount: number; noel?: boolean }) {
   const realPath = usePathname();
   // Onglet touché : on l'allume tout de suite, sans attendre que la page arrive
   const [pending, setPending] = useState<string | null>(null);
@@ -64,6 +72,12 @@ export default function BottomNav({ pendingCount }: { pendingCount: number }) {
           {Icon.dispo}
           Mes dispos
         </Link>
+        {noel && (
+          <Link href="/noel" className="nav-item" aria-current={cur("/noel")} onClick={() => setPending("/noel")}>
+            {Icon.gift}
+            Noël
+          </Link>
+        )}
         <Link href="/account" className="nav-item" aria-current={cur("/account")} onClick={() => setPending("/account")}>
           {Icon.profile}
           Profil

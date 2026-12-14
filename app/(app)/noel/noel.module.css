@@ -1,0 +1,36 @@
+.hero { background: linear-gradient(135deg, var(--no-soft), var(--surface) 55%, var(--yes-soft)); }
+.heroEmoji { font-size: 34px; line-height: 1; }
+
+.idea { display: flex; align-items: flex-start; gap: 10px; }
+.ideaNum {
+  flex: none; width: 28px; height: 28px; border-radius: 9px;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--primary-soft); color: var(--primary-strong); font-weight: 800; font-size: 14px;
+}
+.ideaText { flex: 1; min-width: 0; padding-top: 3px; overflow-wrap: anywhere; }
+
+.counter { font-size: 12.5px; color: var(--muted); text-align: right; }
+
+.member { display: flex; align-items: center; gap: 10px; }
+.dots { display: flex; gap: 4px; margin-left: auto; }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--surface-3); }
+.dot[data-on="true"] { background: var(--yes); }
+
+.secret {
+  position: relative; display: block; width: 100%; text-align: left;
+  padding: 18px 16px; border-radius: var(--radius);
+  border: 2px dashed var(--no); background: var(--no-soft);
+  font-size: 17px; font-weight: 700; line-height: 1.35; color: var(--text);
+}
+.secret + .secret { margin-top: 10px; }
+.secretLabel { display: block; font-size: 12px; font-weight: 800; letter-spacing: 0.4px; text-transform: uppercase; color: var(--no); margin-bottom: 6px; }
+.secretText { display: block; overflow-wrap: anywhere; transition: filter 0.2s ease; }
+.hidden .secretText { filter: blur(9px); user-select: none; }
+.tapHint {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  font-size: 15px; font-weight: 750; color: var(--no);
+}
+
+.revealItem { display: grid; gap: 4px; }
+.revealLine { font-size: 15px; overflow-wrap: anywhere; }
+.revealBy { color: var(--muted); font-size: 13px; }
