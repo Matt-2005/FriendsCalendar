@@ -160,14 +160,16 @@ model PushSubscription {
 // Chacun propose 2 défis, tirage au sort (jamais ses propres idées), on les réalise pendant le repas.
 // Rangé par année : le jeu repart de zéro chaque Noël.
 model NoelChallenge {
-  id         Int      @id @default(autoincrement())
+  id         Int       @id @default(autoincrement())
   groupId    Int
   year       Int
   authorId   Int
   text       String
   // Rempli au tirage : la personne qui doit réaliser ce défi
   assigneeId Int?
-  createdAt  DateTime @default(now())
+  // Validé par cette personne : défi réussi sans se faire griller
+  doneAt     DateTime?
+  createdAt  DateTime  @default(now())
 
   group    Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
   author   User  @relation("NoelAuthor", fields: [authorId], references: [id], onDelete: Cascade)

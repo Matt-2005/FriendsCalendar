@@ -22,7 +22,10 @@
   border: 2px dashed var(--no); background: var(--no-soft);
   font-size: 17px; font-weight: 700; line-height: 1.35; color: var(--text);
 }
-.secret + .secret { margin-top: 10px; }
+.secretWrap { display: grid; gap: 6px; }
+.secretWrap + .secretWrap { margin-top: 14px; }
+.secret[data-done="true"] { border-style: solid; border-color: var(--yes); background: var(--yes-soft); }
+.secret[data-done="true"] .secretLabel, .secret[data-done="true"] .tapHint { color: var(--yes); }
 .secretLabel { display: block; font-size: 12px; font-weight: 800; letter-spacing: 0.4px; text-transform: uppercase; color: var(--no); margin-bottom: 6px; }
 .secretText { display: block; overflow-wrap: anywhere; transition: filter 0.2s ease; }
 .hidden .secretText { filter: blur(9px); user-select: none; }

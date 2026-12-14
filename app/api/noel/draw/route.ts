@@ -47,7 +47,7 @@ export async function DELETE() {
   if ("error" in ctx) return ctx.error;
   await prisma.$transaction([
     prisma.noelDraw.deleteMany({ where: { groupId: ctx.groupId, year: ctx.year } }),
-    prisma.noelChallenge.updateMany({ where: { groupId: ctx.groupId, year: ctx.year }, data: { assigneeId: null } }),
+    prisma.noelChallenge.updateMany({ where: { groupId: ctx.groupId, year: ctx.year }, data: { assigneeId: null, doneAt: null } }),
   ]);
   return NextResponse.json({ ok: true });
 }

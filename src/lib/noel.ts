@@ -65,9 +65,9 @@ export type NoelState = {
   /** Avancement de chaque membre (nombre d'idées seulement : les idées restent secrètes) */
   progress: { user: UserVM; count: number }[];
   /** Après le tirage : mes défis à réaliser */
-  myChallenges: { id: number; text: string }[];
+  myChallenges: { id: number; text: string; done: boolean }[];
   /** Après la révélation : qui avait quoi */
-  reveal: { user: UserVM; challenges: { text: string; author: string }[] }[];
+  reveal: { user: UserVM; done: number; challenges: { text: string; author: string; done: boolean }[] }[];
 };
 
 export async function getNoelState(groupId: number, meId: number, year = noelYear()): Promise<NoelState> {
@@ -81,7 +81,7 @@ export async function getNoelState(groupId: number, meId: number, year = noelYea
     }),
     prisma.noelChallenge.findMany({
       where: ideasWhere(groupId, year),
-      select: { id: true, text: true, authorId: true, assigneeId: true, author: { select: { pseudo: true } } },
+      select: { id: true, text: true, authorId: true, assigneeId: true, doneAt: true, author: { select: { pseudo: true } } },
       orderBy: { id: "asc" },
     }),
   ]);
@@ -92,11 +92,17 @@ export async function getNoelState(groupId: number, meId: number, year = noelYea
   const reveal =
     draw?.revealedAt
       ? members
-          .map((u) => ({
-            user: u,
-            challenges: ideas.filter((i) => i.assigneeId === u.id).map((i) => ({ text: i.text, author: i.author.pseudo })),
-          }))
+          .map((u) => {
+            const mine = ideas.filter((i) => i.assigneeId === u.id);
+            return {
+              user: u,
+              done: mine.filter((i) => i.doneAt).length,
+              challenges: mine.map((i) => ({ text: i.text, author: i.author.pseudo, done: i.doneAt !== null })),
+            };
+          })
           .filter((r) => r.challenges.length > 0)
+          // Classement : le plus de défis réussis en premier
+          .sort((a, b) => b.done - a.done)
       : [];
 
   return {
@@ -106,7 +112,9 @@ export async function getNoelState(groupId: number, meId: number, year = noelYea
     revealedAt: draw?.revealedAt?.toISOString() ?? null,
     myIdeas: ideas.filter((i) => i.authorId === meId).map(({ id, text }) => ({ id, text })),
     progress: members.map((u) => ({ user: u, count: count.get(u.id) ?? 0 })),
-    myChallenges: draw ? ideas.filter((i) => i.assigneeId === meId).map(({ id, text }) => ({ id, text })) : [],
+    myChallenges: draw
+      ? ideas.filter((i) => i.assigneeId === meId).map(({ id, text, doneAt }) => ({ id, text, done: doneAt !== null }))
+      : [],
     reveal,
   };
 }

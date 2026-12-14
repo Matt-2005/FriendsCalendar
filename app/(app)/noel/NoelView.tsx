@@ -119,10 +119,12 @@ export default function NoelView({
             <>
               <h2 className="section-title">🎁 Tes défis secrets</h2>
               {state.myChallenges.map((c, i) => (
-                <SecretCard key={c.id} index={i + 1} text={c.text} />
+                <SecretCard key={c.id} index={i + 1} challenge={c} locked={state.revealedAt !== null} onChange={() => router.refresh()} />
               ))}
               <p className="hint" style={{ textAlign: "center", marginTop: 10 }}>
                 Ne les montre à personne ! Touche un défi pour le cacher ou le voir.
+                <br />
+                Réussi sans te faire griller ? Valide-le : le score sera dévoilé à la fin.
               </p>
             </>
           ) : (
@@ -143,10 +145,16 @@ export default function NoelView({
               <div key={r.user.id} className="list-item" style={{ alignItems: "flex-start" }}>
                 <Avatar user={r.user} size={36} />
                 <div className={`grow ${styles.revealItem}`}>
-                  <div style={{ fontWeight: 750 }}>{r.user.id === meId ? "Toi" : r.user.pseudo}</div>
+                  <div className="row" style={{ justifyContent: "space-between" }}>
+                    <span style={{ fontWeight: 750 }}>{r.user.id === meId ? "Toi" : r.user.pseudo}</span>
+                    <span className={`badge ${r.done > 0 ? "badge-yes" : "badge-neutral"}`}>
+                      {r.done > 0 && r.done === state.reveal[0].done ? "🏆 " : ""}
+                      {r.done}/{r.challenges.length} réussi{r.done > 1 ? "s" : ""}
+                    </span>
+                  </div>
                   {r.challenges.map((c, i) => (
                     <div key={i} className={styles.revealLine}>
-                      • {c.text} <span className={styles.revealBy}>(idée de {c.author})</span>
+                      {c.done ? "✅" : "❌"} {c.text} <span className={styles.revealBy}>(idée de {c.author})</span>
                     </div>
                   ))}
                 </div>
@@ -258,22 +266,71 @@ export default function NoelView({
   );
 }
 
-function SecretCard({ index, text }: { index: number; text: string }) {
+function SecretCard({
+  index,
+  challenge,
+  locked,
+  onChange,
+}: {
+  index: number;
+  challenge: NoelState["myChallenges"][number];
+  locked: boolean;
+  onChange: () => void;
+}) {
+  const toast = useToast();
   // Caché par défaut : les voisins de table ne doivent pas lire l'écran
   const [hidden, setHidden] = useState(true);
+  const [done, setDone] = useState(challenge.done);
+  const [saving, setSaving] = useState(false);
+
+  async function toggleDone() {
+    const next = !done;
+    setDone(next);
+    setSaving(true);
+    const res = await fetch(`/api/noel/ideas/${challenge.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ done: next }),
+    }).catch(() => null);
+    const data = await res?.json().catch(() => null);
+    setSaving(false);
+    if (!res?.ok) {
+      setDone(!next);
+      return toast(data?.error ?? "Pas de connexion, réessaie");
+    }
+    if (next) {
+      toast("🏆 Bien joué, défi réussi !");
+      if ("vibrate" in navigator) navigator.vibrate?.([10, 40, 10]);
+    }
+    onChange();
+  }
+
   return (
-    <button
-      type="button"
-      className={`${styles.secret} ${hidden ? styles.hidden : ""}`}
-      onClick={() => setHidden((h) => !h)}
-      aria-label={hidden ? `Défi ${index} caché, touche pour le voir` : undefined}
-    >
-      <span className={styles.secretLabel}>Défi {index}</span>
-      <span className={styles.secretText} aria-hidden={hidden}>
-        {text}
-      </span>
-      {hidden && <span className={styles.tapHint}>👆 Touche pour voir</span>}
-    </button>
+    <div className={styles.secretWrap}>
+      <button
+        type="button"
+        className={`${styles.secret} ${hidden ? styles.hidden : ""}`}
+        data-done={done}
+        onClick={() => setHidden((h) => !h)}
+        aria-label={hidden ? `Défi ${index} caché, touche pour le voir` : undefined}
+      >
+        <span className={styles.secretLabel}>{done ? `Défi ${index} · réussi ✓` : `Défi ${index}`}</span>
+        <span className={styles.secretText} aria-hidden={hidden}>
+          {challenge.text}
+        </span>
+        {hidden && <span className={styles.tapHint}>👆 Touche pour voir</span>}
+      </button>
+      {!locked &&
+        (done ? (
+          <button type="button" className="btn btn-ghost btn-sm btn-block" disabled={saving} onClick={toggleDone}>
+            Annuler la validation
+          </button>
+        ) : (
+          <button type="button" className="btn btn-secondary btn-sm btn-block" disabled={saving} onClick={toggleDone}>
+            ✅ Réussi sans me faire griller
+          </button>
+        ))}
+    </div>
   );
 }
 
