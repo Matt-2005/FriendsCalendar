@@ -37,15 +37,16 @@ enum MembershipStatus {
 
 // Un groupe d'amis / une organisation, avec son code pour le rejoindre
 model Group {
-  id          Int             @id @default(autoincrement())
-  name        String
-  code        String          @unique
-  createdAt   DateTime        @default(now())
-  memberships Membership[]
-  events      Event[]
-  activeFor   User[]          @relation("ActiveGroup")
-  noelIdeas   NoelChallenge[]
-  noelDraws   NoelDraw[]
+  id           Int             @id @default(autoincrement())
+  name         String
+  code         String          @unique
+  createdAt    DateTime        @default(now())
+  memberships  Membership[]
+  events       Event[]
+  activeFor    User[]          @relation("ActiveGroup")
+  noelIdeas    NoelChallenge[]
+  noelDraws    NoelDraw[]
+  noelSettings NoelSetting[]
 }
 
 model Membership {
@@ -182,6 +183,18 @@ model NoelDraw {
   drawnAt    DateTime  @default(now())
   // Après le repas : tout le monde voit qui avait quoi
   revealedAt DateTime?
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@id([groupId, year])
+}
+
+// Réglages du jeu pour un groupe et une année (choisis par les admins du groupe)
+model NoelSetting {
+  groupId   Int
+  year      Int
+  // Nombre de défis que chacun propose… et reçoit
+  perPerson Int @default(3)
 
   group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
 

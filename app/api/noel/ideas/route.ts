@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getGroup, getMe, isMemberOf } from "@/lib/session";
 import { rateLimit, tooMany } from "@/lib/rateLimit";
-import { NOEL_PER_PERSON, NOEL_TEXT_MAX, NOEL_TEXT_MIN, autoDrawIfComplete, getDraw, groupIdeas, noelOpen, noelYear } from "@/lib/noel";
+import { NOEL_TEXT_MAX, NOEL_TEXT_MIN, autoDrawIfComplete, getDraw, getPerPerson, groupIdeas, noelOpen, noelYear } from "@/lib/noel";
 import { findDuplicateIdea, sameText } from "@/lib/noelAi";
 
 export const runtime = "nodejs";
@@ -28,9 +28,9 @@ export async function POST(req: Request) {
   const year = noelYear();
   if (await getDraw(group.id, year)) return NextResponse.json({ error: "Le tirage est déjà fait" }, { status: 409 });
 
-  const ideas = await groupIdeas(group.id, year);
-  if (ideas.filter((i) => i.authorId === me.id).length >= NOEL_PER_PERSON) {
-    return NextResponse.json({ error: `Tu as déjà proposé tes ${NOEL_PER_PERSON} défis` }, { status: 409 });
+  const [ideas, perPerson] = await Promise.all([groupIdeas(group.id, year), getPerPerson(group.id, year)]);
+  if (ideas.filter((i) => i.authorId === me.id).length >= perPerson) {
+    return NextResponse.json({ error: `Tu as déjà proposé tes ${perPerson} défis` }, { status: 409 });
   }
 
   const duplicate = (index: number) => {

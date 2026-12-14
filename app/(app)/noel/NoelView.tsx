@@ -9,8 +9,10 @@ import { useToast } from "../../components/Toast";
 import styles from "./noel.module.css";
 
 // Valeurs reprises de src/lib/noel.ts (fichier serveur)
-const PER_PERSON = 2;
 const TEXT_MAX = 200;
+const PER_PERSON_CHOICES = [1, 2, 3, 4, 5];
+
+const defis = (n: number) => `${n} défi${n > 1 ? "s" : ""}`;
 
 type Action = "draw" | "reveal" | "hide" | "reset";
 
@@ -36,6 +38,23 @@ export default function NoelView({
   const toast = useToast();
   const [action, setAction] = useState<Action | null>(null);
   const [busy, setBusy] = useState(false);
+  const [savingCount, setSavingCount] = useState(false);
+  const PER_PERSON = state.perPerson;
+
+  async function changePerPerson(n: number) {
+    if (n === PER_PERSON || savingCount) return;
+    setSavingCount(true);
+    const res = await fetch("/api/noel/settings", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ perPerson: n }),
+    }).catch(() => null);
+    const data = await res?.json().catch(() => null);
+    setSavingCount(false);
+    if (!res?.ok) return toast(data?.error ?? "Pas de connexion, réessaie");
+    toast(data?.drawn ? "🎲 Tout le monde a fini : tirage fait !" : `C'est noté : ${defis(n)} par personne`);
+    router.refresh();
+  }
 
   const drawn = state.drawnAt !== null;
   const participants = state.progress.filter((p) => p.count > 0);
@@ -77,7 +96,7 @@ export default function NoelView({
       <header className="page-header">
         <div>
           <h1 className="page-title">🎄 Défis de Noël</h1>
-          <p className="page-subtitle">{PER_PERSON} défis secrets chacun, à réaliser pendant le repas.</p>
+          <p className="page-subtitle">{defis(PER_PERSON)} secrets chacun, à réaliser pendant le repas.</p>
         </div>
       </header>
 
@@ -86,9 +105,9 @@ export default function NoelView({
           <div className="row" style={{ alignItems: "flex-start", gap: 12 }}>
             <span className={styles.heroEmoji} aria-hidden>🤫</span>
             <ol className="steps" style={{ marginTop: 0 }}>
-              <li>Chacun propose {PER_PERSON} défis : un geste, une phrase, un truc bizarre à faire en douce pendant le repas.</li>
+              <li>Chacun propose {defis(PER_PERSON)} : un geste, une phrase, un truc bizarre à faire en douce pendant le repas.</li>
               <li>Les idées restent secrètes. Si quelqu'un a déjà eu la même, on te le dit.</li>
-              <li>Quand tout le monde a fini, tirage au sort : tu reçois {PER_PERSON} défis des autres, jamais les tiens.</li>
+              <li>Quand tout le monde a fini, tirage au sort : tu reçois {defis(PER_PERSON)} des autres, jamais les tiens.</li>
             </ol>
           </div>
         </section>
@@ -137,7 +156,7 @@ export default function NoelView({
         </section>
       )}
 
-      {!drawn && isMember && <MyIdeas ideas={state.myIdeas} onChange={() => router.refresh()} />}
+      {!drawn && isMember && <MyIdeas ideas={state.myIdeas} perPerson={PER_PERSON} onChange={() => router.refresh()} />}
 
       {!drawn && (
         <section className="section">
@@ -163,7 +182,7 @@ export default function NoelView({
             ))}
           </div>
           <p className="hint" style={{ textAlign: "center", marginTop: 8 }}>
-            Le tirage se lance tout seul quand tout le monde a proposé ses {PER_PERSON} défis.
+            Le tirage se lance tout seul quand tout le monde a proposé ses {defis(PER_PERSON)}.
           </p>
         </section>
       )}
@@ -174,12 +193,31 @@ export default function NoelView({
           <div className="card stack">
             {!drawn ? (
               <>
+                <div className="field">
+                  <span className="label">Nombre de défis par personne</span>
+                  <div className="chips" role="group" aria-label="Nombre de défis par personne">
+                    {PER_PERSON_CHOICES.map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        className="chip"
+                        aria-pressed={n === PER_PERSON}
+                        disabled={savingCount}
+                        onClick={() => changePerPerson(n)}
+                        style={{ minWidth: 48, justifyContent: "center" }}
+                      >
+                        {n}
+                      </button>
+                    ))}
+                  </div>
+                  <span className="hint">Chacun en propose autant… et en reçoit autant au tirage.</span>
+                </div>
                 <p className="card-text">
                   Certains ne viennent pas au repas ? Lance le tirage sans eux : seuls ceux qui ont proposé des défis participent.
                 </p>
                 {unfinished.length > 0 && (
                   <div className="alert alert-info">
-                    En attente de {unfinished.map((p) => p.user.pseudo).join(", ")} (pas encore {PER_PERSON} défis).
+                    En attente de {unfinished.map((p) => p.user.pseudo).join(", ")} (pas encore {defis(PER_PERSON)}).
                   </div>
                 )}
                 <button type="button" className="btn btn-primary btn-block" disabled={!canDraw} onClick={() => setAction("draw")}>
@@ -239,7 +277,15 @@ function SecretCard({ index, text }: { index: number; text: string }) {
   );
 }
 
-function MyIdeas({ ideas, onChange }: { ideas: NoelState["myIdeas"]; onChange: () => void }) {
+function MyIdeas({
+  ideas,
+  perPerson: PER_PERSON,
+  onChange,
+}: {
+  ideas: NoelState["myIdeas"];
+  perPerson: number;
+  onChange: () => void;
+}) {
   const toast = useToast();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -305,7 +351,7 @@ function MyIdeas({ ideas, onChange }: { ideas: NoelState["myIdeas"]; onChange: (
       )}
 
       {full ? (
-        <div className="alert alert-success">C'est bon, tes {PER_PERSON} défis sont proposés ! Tu peux en supprimer un pour le changer.</div>
+        <div className="alert alert-success">C'est bon, {PER_PERSON > 1 ? `tes ${PER_PERSON} défis sont proposés` : "ton défi est proposé"} ! Tu peux en supprimer un pour le changer.</div>
       ) : (
         <form onSubmit={submit} className="card stack" style={{ gap: 10 }}>
           <label className="label" htmlFor="noel-idea">
