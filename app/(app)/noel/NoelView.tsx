@@ -9,7 +9,7 @@ import { useToast } from "../../components/Toast";
 import styles from "./noel.module.css";
 
 // Valeurs reprises de src/lib/noel.ts (fichier serveur)
-const TEXT_MAX = 200;
+const TEXT_MAX = 1000;
 const PER_PERSON_CHOICES = [1, 2, 3, 4, 5];
 
 const defis = (n: number) => `${n} défi${n > 1 ? "s" : ""}`;

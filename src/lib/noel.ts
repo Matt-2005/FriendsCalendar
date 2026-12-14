@@ -14,7 +14,7 @@ export const NOEL_PER_PERSON_DEFAULT = 3;
 export const NOEL_PER_PERSON_MIN = 1;
 export const NOEL_PER_PERSON_MAX = 5;
 export const NOEL_TEXT_MIN = 4;
-export const NOEL_TEXT_MAX = 200;
+export const NOEL_TEXT_MAX = 1000;
 
 /**
  * L'onglet n'existe qu'en décembre (heure de Paris). NOEL_GAME=on|off force l'affichage.
