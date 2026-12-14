@@ -86,7 +86,7 @@ export default function NoelView({
           <div className="row" style={{ alignItems: "flex-start", gap: 12 }}>
             <span className={styles.heroEmoji} aria-hidden>🤫</span>
             <ol className="steps" style={{ marginTop: 0 }}>
-              <li>Chacun propose {PER_PERSON} défis : éteindre la lumière à chaque fois qu'on se lève, couper la musique, un truc bizarre…</li>
+              <li>Chacun propose {PER_PERSON} défis : un geste, une phrase, un truc bizarre à faire en douce pendant le repas.</li>
               <li>Les idées restent secrètes. Si quelqu'un a déjà eu la même, on te le dit.</li>
               <li>Quand tout le monde a fini, tirage au sort : tu reçois {PER_PERSON} défis des autres, jamais les tiens.</li>
             </ol>
@@ -314,7 +314,7 @@ function MyIdeas({ ideas, onChange }: { ideas: NoelState["myIdeas"]; onChange: (
           <textarea
             id="noel-idea"
             className="textarea"
-            placeholder="Ex : éteindre la lumière à chaque fois que tu te lèves de table"
+            placeholder="Décris ton défi : ce que la personne devra faire pendant le repas"
             value={text}
             maxLength={TEXT_MAX}
             onChange={(e) => {
